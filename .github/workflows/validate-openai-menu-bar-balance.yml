@@ -1,0 +1,34 @@
+name: OpenAI Balance macOS validation
+
+on:
+  push:
+    branches: [validation/openai-menu-bar-balance-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'The-Minion-oOo/CodexBar'
+    runs-on: xcode-27
+    timeout-minutes: 50
+    env:
+      CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: c1471b8e4be109bcafeb6a11855f805b984fe734
+          persist-credentials: false
+      - name: Select the upstream Xcode version
+        id: toolchain
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+          git rev-parse HEAD
+      - name: Run repository lint
+        run: make check
+      - name: Run the menu bar and provider regression suites
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: make test-fast FILTER='MenuBarLayoutProviderBalanceTests|HostResultProviderTests'
