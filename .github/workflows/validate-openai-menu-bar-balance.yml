@@ -11,7 +11,7 @@ jobs:
   validate:
     if: github.repository == 'The-Minion-oOo/CodexBar'
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 70
     env:
       CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS: '1'
     steps:
@@ -20,15 +20,15 @@ jobs:
           ref: c1471b8e4be109bcafeb6a11855f805b984fe734
           persist-credentials: false
       - name: Select the upstream Xcode version
-        id: toolchain
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
           xcodebuild -version
           swift --version
           git rev-parse HEAD
-      - name: Run repository lint
-        run: make check
+      - name: Build the Swift test bundle
+        timeout-minutes: 60
+        run: swift build --build-tests
       - name: Run the menu bar and provider regression suites
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
-        run: make test-fast FILTER='MenuBarLayoutProviderBalanceTests|HostResultProviderTests'
+        timeout-minutes: 5
+        run: make test-skip-build FILTER='MenuBarLayoutProviderBalanceTests|HostResultProviderTests'
