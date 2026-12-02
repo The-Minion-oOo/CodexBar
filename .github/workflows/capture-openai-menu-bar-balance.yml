@@ -1,0 +1,66 @@
+name: OpenAI Balance native macOS screenshot
+
+on:
+  push:
+    branches: [validation/openai-menu-bar-balance-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: github.repository == 'The-Minion-oOo/CodexBar'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode and verify the capture session
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+          xcodebuild -version
+          /usr/sbin/screencapture -x -R0,0,100,24 "$RUNNER_TEMP/menu-bar-preflight.png"
+          test -s "$RUNNER_TEMP/menu-bar-preflight.png"
+      - name: Build the PR app with a synthetic launch fixture
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = c1471b8e4be109bcafeb6a11855f805b984fe734
+          git diff --name-only HEAD^ HEAD
+          cp .github/proof/OpenAIBalanceNativeProof.swift Sources/CodexBar/Menu/MenuBarLayoutNativeProof.swift
+          CODEXBAR_SIGNING=adhoc ./Scripts/package_app.sh debug
+          test -x CodexBar.app/Contents/MacOS/CodexBar
+      - name: Capture the prepaid and Admin API items
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/openai-balance-proof" "$RUNNER_TEMP/openai-balance-home"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          binary = Path("CodexBar.app/Contents/MacOS/CodexBar").resolve()
+          home = temp / "openai-balance-home"
+          out = temp / "openai-balance-proof"
+          for fixture in ("billing", "admin"):
+              subprocess.run(
+                  [str(binary), "--menu-layout-proof", fixture],
+                  env={
+                      "HOME": str(home),
+                      "CFFIXED_USER_HOME": str(home),
+                      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                      "CODEXBAR_OPENAI_PROOF_DIR": str(out),
+                  },
+                  check=True,
+                  timeout=25,
+              )
+              image = out / f"openai-balance-{fixture}.png"
+              subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", str(image)], check=True)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codexbar-openai-balance-synthetic
+          path: ${{ runner.temp }}/openai-balance-proof/*.png
+          if-no-files-found: error
