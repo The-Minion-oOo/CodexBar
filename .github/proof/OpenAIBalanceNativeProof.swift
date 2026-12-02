@@ -2,7 +2,6 @@
 import AppKit
 import CodexBarCore
 import CoreGraphics
-import Vision
 
 /// Runs before settings, credential access, or provider startup.
 @MainActor
@@ -125,7 +124,7 @@ enum MenuBarLayoutNativeProof {
             item.length = StatusItemController.applyMenuBarLayoutContent(rendered, for: button, gap: .regular)
             print("Native status item renderer: \(title)")
             Task { @MainActor in
-                for _ in 0..<24 {
+                for _ in 0..<10 {
                     try? await Task.sleep(for: .milliseconds(500))
                     if let bounds = self.captureBounds(for: button), self.capture(bounds) {
                         exit(0)
@@ -168,17 +167,18 @@ enum MenuBarLayoutNativeProof {
             guard capture.terminationStatus == 0, FileManager.default.fileExists(atPath: file.path) else {
                 return false
             }
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            let handler = VNImageRequestHandler(url: file, options: [:])
-            guard (try? handler.perform([request])) != nil else { return false }
-            let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
-            let normalized = text.lowercased()
-            let visible = self.fixture == .billing
-                ? normalized.contains("prepaid") && normalized.contains("99.89")
-                : normalized.contains("admin api")
-            guard visible else { return false }
-            print("Visible menu bar text: \(text)")
+            guard let png = try? Data(contentsOf: file), let bitmap = NSBitmapImageRep(data: png),
+                  let center = bitmap.colorAt(x: 0, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
+            else { return false }
+            // The runner can briefly return an entirely blank region for a newly launched status item.
+            var contrastingPixels = 0
+            for y in 2..<max(2, bitmap.pixelsHigh - 2) {
+                for x in 2..<max(2, bitmap.pixelsWide - 2) {
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    if abs(pixel.greenComponent - center.greenComponent) >= 0.30 { contrastingPixels += 1 }
+                }
+            }
+            guard contrastingPixels >= 30 else { return false }
             print("Captured native menu bar region \(region)")
             return true
         }

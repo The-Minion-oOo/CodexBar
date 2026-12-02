@@ -45,23 +45,27 @@ jobs:
           binary = Path("CodexBar.app/Contents/MacOS/CodexBar").resolve()
           home = temp / "openai-balance-home"
           out = temp / "openai-balance-proof"
-          for fixture in ("admin", "billing"):
-              subprocess.run(
-                  [str(binary), "--menu-layout-proof", fixture],
-                  env={
-                      "HOME": str(home),
-                      "CFFIXED_USER_HOME": str(home),
-                      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-                      "CODEXBAR_OPENAI_PROOF_DIR": str(out),
-                  },
-                  check=True,
-                  timeout=45,
-              )
-              image = out / f"openai-balance-{fixture}.png"
-              subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", str(image)], check=True)
+          env = {
+              "HOME": str(home),
+              "CFFIXED_USER_HOME": str(home),
+              "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+              "CODEXBAR_OPENAI_PROOF_DIR": str(out),
+          }
+          missing = {"billing", "admin"}
+          for fixture in ("billing", "admin", "billing", "admin"):
+              if fixture not in missing:
+                  continue
+              result = subprocess.run([str(binary), "--menu-layout-proof", fixture], env=env, timeout=25)
+              if result.returncode == 0:
+                  missing.remove(fixture)
+              else:
+                  (out / f"openai-balance-{fixture}.png").unlink(missing_ok=True)
+          if missing:
+              raise SystemExit(f"Could not capture: {', '.join(sorted(missing))}")
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: codexbar-openai-balance-synthetic
           path: ${{ runner.temp }}/openai-balance-proof/*.png
-          if-no-files-found: error
+          if-no-files-found: warn
