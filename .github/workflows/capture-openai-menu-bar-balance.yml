@@ -26,8 +26,9 @@ jobs:
       - name: Build the PR app with a synthetic launch fixture
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = c1471b8e4be109bcafeb6a11855f805b984fe734
-          git diff --name-only HEAD^ HEAD
+          pr_head=c1471b8e4be109bcafeb6a11855f805b984fe734
+          git fetch --no-tags --depth=1 origin "$pr_head"
+          git diff --exit-code "$pr_head" HEAD -- . ':!.github/proof/OpenAIBalanceNativeProof.swift' ':!.github/workflows/capture-openai-menu-bar-balance.yml'
           cp .github/proof/OpenAIBalanceNativeProof.swift Sources/CodexBar/Menu/MenuBarLayoutNativeProof.swift
           CODEXBAR_SIGNING=adhoc ./Scripts/package_app.sh debug
           test -x CodexBar.app/Contents/MacOS/CodexBar
