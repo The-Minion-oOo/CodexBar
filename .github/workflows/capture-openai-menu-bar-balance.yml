@@ -45,7 +45,7 @@ jobs:
           binary = Path("CodexBar.app/Contents/MacOS/CodexBar").resolve()
           home = temp / "openai-balance-home"
           out = temp / "openai-balance-proof"
-          for fixture in ("billing", "admin"):
+          for fixture in ("admin", "billing"):
               subprocess.run(
                   [str(binary), "--menu-layout-proof", fixture],
                   env={
@@ -55,7 +55,7 @@ jobs:
                       "CODEXBAR_OPENAI_PROOF_DIR": str(out),
                   },
                   check=True,
-                  timeout=25,
+                  timeout=45,
               )
               image = out / f"openai-balance-{fixture}.png"
               subprocess.run(["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", str(image)], check=True)

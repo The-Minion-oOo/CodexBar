@@ -2,6 +2,7 @@
 import AppKit
 import CodexBarCore
 import CoreGraphics
+import Vision
 
 /// Runs before settings, credential access, or provider startup.
 @MainActor
@@ -124,18 +125,13 @@ enum MenuBarLayoutNativeProof {
             item.length = StatusItemController.applyMenuBarLayoutContent(rendered, for: button, gap: .regular)
             print("Native status item renderer: \(title)")
             Task { @MainActor in
-                var visibleBounds: CGRect?
-                for _ in 0..<32 {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    if let bounds = self.captureBounds(for: button) {
-                        visibleBounds = bounds
-                        break
+                for _ in 0..<24 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if let bounds = self.captureBounds(for: button), self.capture(bounds) {
+                        exit(0)
                     }
                 }
-                guard let visibleBounds else { self.fail("Native status item never appeared within the menu bar") }
-                // Let the WindowServer present the status item before taking the crop.
-                try? await Task.sleep(for: .milliseconds(700))
-                self.capture(visibleBounds)
+                self.fail("Native menu bar crop did not contain visible text for \(self.fixture.label)")
             }
         }
 
@@ -156,9 +152,10 @@ enum MenuBarLayoutNativeProof {
             return bounds.integral
         }
 
-        private func capture(_ bounds: CGRect) {
+        private func capture(_ bounds: CGRect) -> Bool {
             let region = [bounds.minX, bounds.minY, bounds.width, bounds.height].map { String(Int($0)) }.joined(separator: ",")
             let file = self.output.appendingPathComponent("openai-balance-\(self.fixture.rawValue).png")
+            try? FileManager.default.removeItem(at: file)
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-R\(region)", file.path]
@@ -169,10 +166,21 @@ enum MenuBarLayoutNativeProof {
                 self.fail("Could not start screencapture: \(error)")
             }
             guard capture.terminationStatus == 0, FileManager.default.fileExists(atPath: file.path) else {
-                self.fail("screencapture did not produce a native menu bar crop")
+                return false
             }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            let handler = VNImageRequestHandler(url: file, options: [:])
+            guard (try? handler.perform([request])) != nil else { return false }
+            let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ") ?? ""
+            let normalized = text.lowercased()
+            let visible = self.fixture == .billing
+                ? normalized.contains("prepaid") && normalized.contains("99.89")
+                : normalized.contains("admin api")
+            guard visible else { return false }
+            print("Visible menu bar text: \(text)")
             print("Captured native menu bar region \(region)")
-            exit(0)
+            return true
         }
 
         private func fail(_ message: String) -> Never {
