@@ -1,0 +1,88 @@
+name: Validate Nous diagnostics on macOS
+
+on:
+  push:
+    branches: [validation/nous-verbose-diagnostic-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    if: github.repository == 'The-Minion-oOo/CodexBar'
+    runs-on: xcode-27
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: f2e5fe219415dcf30a79a3f8deb3a5d495b2da7d
+          persist-credentials: false
+      - name: Select upstream Xcode and run lint
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+          xcodebuild -version
+          git rev-parse HEAD
+          make check
+      - name: Compile and run the focused tests on the fix
+        run: |
+          set -euo pipefail
+          swift build --build-tests
+          make test-skip-build FILTER='NousPluginTests|NousSettingsReaderTests|UsageStoreMenuCardModelTests'
+      - name: Verify the new menu regression detects the bug on main
+        run: |
+          set -euo pipefail
+          base=a26ca57b518667a659d69524c473af2735069612
+          git fetch --no-tags --depth=1 origin "$base"
+          git restore --source="$base" -- Sources/CodexBarCore/Providers/Nous/NousProviderDescriptor.swift
+          git diff --exit-code "$base" -- Sources
+          swift build --build-tests
+          if make test-skip-build FILTER='UsageStoreMenuCardModelTests' > "$RUNNER_TEMP/nous-base.log" 2>&1; then
+            cat "$RUNNER_TEMP/nous-base.log"
+            echo "The synthetic regression did not detect the original bug"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/nous-base.log"
+          grep -F 'Nous menu only warns when the stored portal host was rejected" recorded an issue' "$RUNNER_TEMP/nous-base.log"
+          grep -F 'credential=hermes' "$RUNNER_TEMP/nous-base.log"
+  captures:
+    if: github.repository == 'The-Minion-oOo/CodexBar'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and capture the fixed app and rejected-host warning
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+          xcodebuild -version
+          /usr/sbin/screencapture -x -R0,0,100,24 "$RUNNER_TEMP/nous-capture-preflight.png"
+          git fetch --no-tags --depth=1 origin f2e5fe219415dcf30a79a3f8deb3a5d495b2da7d
+          git diff --exit-code f2e5fe219415dcf30a79a3f8deb3a5d495b2da7d HEAD -- Sources Tests Scripts Package.swift Package.resolved
+          cp .github/proof/NousDiagnosticProofBridge.swift Sources/CodexBarCore/Providers/Nous/
+          cp .github/proof/NousDiagnosticNativeProof.swift Sources/CodexBar/Menu/MenuBarLayoutNativeProof.swift
+          CODEXBAR_SIGNING=adhoc ./Scripts/package_app.sh debug
+          mkdir -p "$RUNNER_TEMP/nous-home" "$RUNNER_TEMP/nous-captures"
+          for scenario in after rejected-host; do
+            env -i HOME="$RUNNER_TEMP/nous-home" CFFIXED_USER_HOME="$RUNNER_TEMP/nous-home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+              CodexBar.app/Contents/MacOS/CodexBar --menu-layout-proof "$scenario" "$RUNNER_TEMP/nous-home" \
+              "$RUNNER_TEMP/nous-captures/nous-$scenario.png"
+          done
+      - name: Build and capture the same fixture on main
+        run: |
+          set -euo pipefail
+          base=a26ca57b518667a659d69524c473af2735069612
+          git fetch --no-tags --depth=1 origin "$base"
+          git restore --source="$base" -- Sources/CodexBarCore/Providers/Nous/NousProviderDescriptor.swift
+          CODEXBAR_SIGNING=adhoc ./Scripts/package_app.sh debug
+          env -i HOME="$RUNNER_TEMP/nous-home" CFFIXED_USER_HOME="$RUNNER_TEMP/nous-home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            CodexBar.app/Contents/MacOS/CodexBar --menu-layout-proof before "$RUNNER_TEMP/nous-home" \
+            "$RUNNER_TEMP/nous-captures/nous-before.png"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: codexbar-nous-native-proof
+          path: ${{ runner.temp }}/nous-captures/*.png
+          if-no-files-found: warn
